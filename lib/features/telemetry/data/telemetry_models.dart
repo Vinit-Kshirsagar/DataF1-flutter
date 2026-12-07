@@ -75,6 +75,50 @@ class TelemetryData {
     this.partial = false,
   });
 
+  TelemetryData copyWith({String? summary}) => TelemetryData(
+        year: year,
+        round: round,
+        session: session,
+        driver: driver,
+        driverFullName: driverFullName,
+        team: team,
+        metric: metric,
+        metricLabel: metricLabel,
+        metricUnit: metricUnit,
+        data: data,
+        totalLaps: totalLaps,
+        fastestLap: fastestLap,
+        selectedLap: selectedLap,
+        laps: laps,
+        summary: summary ?? this.summary,
+        partial: partial,
+      );
+
+  TelemetryData withSeries({
+    required String metric,
+    required String metricLabel,
+    required String metricUnit,
+    required List<DataPoint> data,
+  }) =>
+      TelemetryData(
+        year: year,
+        round: round,
+        session: session,
+        driver: driver,
+        driverFullName: driverFullName,
+        team: team,
+        metric: metric,
+        metricLabel: metricLabel,
+        metricUnit: metricUnit,
+        data: data,
+        totalLaps: totalLaps,
+        fastestLap: fastestLap,
+        selectedLap: selectedLap,
+        laps: laps,
+        summary: summary,
+        partial: partial,
+      );
+
   factory TelemetryData.fromJson(Map<String, dynamic> json) => TelemetryData(
         year: json['year'] as int,
         round: json['round'] as int,
@@ -159,6 +203,18 @@ class ComparisonData {
     required this.driver2,
     required this.summary,
   });
+
+  ComparisonData copyWith({String? summary}) => ComparisonData(
+        year: year,
+        round: round,
+        session: session,
+        metric: metric,
+        metricLabel: metricLabel,
+        metricUnit: metricUnit,
+        driver1: driver1,
+        driver2: driver2,
+        summary: summary ?? this.summary,
+      );
 
   factory ComparisonData.fromJson(Map<String, dynamic> json) => ComparisonData(
         year: json['year'] as int,

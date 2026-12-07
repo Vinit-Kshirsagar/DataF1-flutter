@@ -1,4 +1,3 @@
-import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -9,6 +8,8 @@ import '../../home/bloc/home_bloc.dart';
 import '../../home/data/home_models.dart';
 import '../bloc/telemetry_bloc.dart';
 import '../data/telemetry_models.dart';
+import '../data/telemetry_repository.dart';
+import 'widgets/telemetry_chart.dart';
 
 /// The Telemetry tab — full explorer with driver comparison.
 /// Users pick race → session → driver → metric, then optionally add a second driver.
@@ -139,6 +140,13 @@ class _ExploreScreenState extends State<ExploreScreen> {
                     _driver2 = null;
                     _availableDrivers = [];
                   });
+                  if (_race != null) {
+                    TelemetryRepository().warmSession(
+                      year: DateTime.now().year,
+                      round: _race!.round,
+                      session: session.key,
+                    );
+                  }
                   _homeBloc.add(SessionSelected(session: session));
                 },
                 onDriverSelected: (driver, allDrivers) {
@@ -147,6 +155,14 @@ class _ExploreScreenState extends State<ExploreScreen> {
                     _driver2 = null;
                     _availableDrivers = allDrivers;
                   });
+                  if (_race != null && _session != null) {
+                    TelemetryRepository().prefetchDriver(
+                      year: DateTime.now().year,
+                      round: _race!.round,
+                      session: _session!.key,
+                      driver: driver.code,
+                    );
+                  }
                   _loadTelemetry();
                 },
                 onMetricSelected: (metric) {
@@ -172,7 +188,27 @@ class _ExploreScreenState extends State<ExploreScreen> {
                   if (state is TelemetryLoaded) {
                     return Column(
                       children: [
-                        _SingleDriverGraph(data: state.data),
+                        if (state.isRefreshing)
+                          const Padding(
+                            padding: EdgeInsets.only(bottom: 8),
+                            child: LinearProgressIndicator(
+                              minHeight: 2,
+                              backgroundColor: Colors.transparent,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        TelemetryChart(
+                          series: [
+                            TelemetrySeries(
+                              label: state.data.driver,
+                              color: AppColors.teamColor(state.data.team),
+                              points: state.data.data,
+                            ),
+                          ],
+                          metric: state.data.metric,
+                          metricUnit: state.data.metricUnit,
+                          height: 240.0,
+                        ),
                         const SizedBox(height: 16),
                         // Compare button
                         if (_availableDrivers.length > 1)
@@ -772,190 +808,24 @@ class _CompareButton extends StatelessWidget {
   }
 }
 
-// ── Single driver graph ───────────────────────────────────────────────────────
-
-class _SingleDriverGraph extends StatelessWidget {
-  final TelemetryData data;
-  const _SingleDriverGraph({required this.data});
-
-  static const double _yAxisWidth = 52.0;
-  static const double _graphHeight = 240.0;
-  static const double _xAxisHeight = 28.0;
-
-  @override
-  Widget build(BuildContext context) {
-    if (data.data.isEmpty) return const SizedBox.shrink();
-
-    final isLapBased = data.metric == 'lap_time' || data.metric == 'top_speed';
-    final spots = data.data.map((dp) => FlSpot(dp.x, dp.y)).toList();
-    final minY = data.data.map((d) => d.y).reduce((a, b) => a < b ? a : b);
-    final maxY = data.data.map((d) => d.y).reduce((a, b) => a > b ? a : b);
-    final yRange = maxY - minY;
-    final yPadding = yRange < 10 ? 5.0 : yRange * 0.12;
-    final effectiveMinY = (minY - yPadding).clamp(0.0, double.infinity);
-    final effectiveMaxY = maxY + yPadding;
-    final teamColor = AppColors.teamColor(data.team);
-    final screenW = MediaQuery.of(context).size.width;
-
-    final chartWidth = isLapBased
-        ? (data.data.length * 22.0).clamp(400.0, 4000.0)
-        : (screenW * 3.0).clamp(600.0, 6000.0);
-
-    final xInterval = isLapBased
-        ? (data.data.length / 8).roundToDouble().clamp(1.0, 10.0)
-        : (data.data.last.x / 10).roundToDouble().clamp(100.0, 1000.0);
-
-    return Container(
-      height: _graphHeight + _xAxisHeight,
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.cardBorder),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildYAxis(effectiveMinY, effectiveMaxY, data.metric),
-            Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                child: SizedBox(
-                  width: chartWidth,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 8, 12, 0),
-                    child: LineChart(LineChartData(
-                      gridData: FlGridData(
-                        show: true,
-                        drawVerticalLine: true,
-                        getDrawingHorizontalLine: (_) => const FlLine(
-                            color: Color(0xFF252525), strokeWidth: 1),
-                        getDrawingVerticalLine: (_) => const FlLine(
-                            color: Color(0xFF1E1E1E), strokeWidth: 0.5),
-                      ),
-                      titlesData: FlTitlesData(
-                        leftTitles: const AxisTitles(
-                            sideTitles: SideTitles(showTitles: false)),
-                        rightTitles: const AxisTitles(
-                            sideTitles: SideTitles(showTitles: false)),
-                        topTitles: const AxisTitles(
-                            sideTitles: SideTitles(showTitles: false)),
-                        bottomTitles: AxisTitles(
-                          sideTitles: SideTitles(
-                            showTitles: true,
-                            reservedSize: _xAxisHeight,
-                            interval: xInterval,
-                            getTitlesWidget: (v, meta) => SideTitleWidget(
-                              axisSide: meta.axisSide,
-                              child: Text(
-                                isLapBased ? 'L${v.toInt()}' : '${v.toInt()}m',
-                                style: GoogleFonts.barlow(
-                                    fontSize: 10,
-                                    color: const Color(0xFF999999),
-                                    fontWeight: FontWeight.w500),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      borderData: FlBorderData(show: false),
-                      minY: effectiveMinY,
-                      maxY: effectiveMaxY,
-                      lineBarsData: [
-                        LineChartBarData(
-                          spots: spots,
-                          isCurved: true,
-                          curveSmoothness: 0.15,
-                          color: teamColor,
-                          barWidth: 2,
-                          isStrokeCapRound: true,
-                          dotData: FlDotData(show: isLapBased),
-                          belowBarData: BarAreaData(
-                            show: true,
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                teamColor.withValues(alpha: 0.18),
-                                teamColor.withValues(alpha: 0.02),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    )),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildYAxis(double minY, double maxY, String metric) {
-    return Container(
-      width: _yAxisWidth,
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        border: Border(right: BorderSide(color: AppColors.cardBorder, width: 1)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.only(top: 8, bottom: _xAxisHeight + 4),
-        child: CustomPaint(
-          painter: _SimpleYAxisPainter(minY: minY, maxY: maxY, metric: metric),
-        ),
-      ),
-    );
-  }
-}
-
 // ── Comparison graph ──────────────────────────────────────────────────────────
 
 class _ComparisonGraph extends StatelessWidget {
   final ComparisonData data;
   const _ComparisonGraph({required this.data});
 
-  static const double _yAxisWidth = 52.0;
-  static const double _graphHeight = 240.0;
-  static const double _xAxisHeight = 28.0;
-
   @override
   Widget build(BuildContext context) {
-    final isLapBased = data.metric == 'lap_time' || data.metric == 'top_speed';
     final d1 = data.driver1;
     final d2 = data.driver2;
     final color1 = AppColors.teamColor(d1.team);
-    final color2 = AppColors.teamColor(d2.team);
+    final rawColor2 = AppColors.teamColor(d2.team);
+    final color2 = rawColor2 == color1 ? Colors.cyanAccent : rawColor2;
 
-    final spots1 = d1.data.map((dp) => FlSpot(dp.x, dp.y)).toList();
-    final spots2 = d2.data.map((dp) => FlSpot(dp.x, dp.y)).toList();
-
-    final allPoints = [...d1.data, ...d2.data];
-    if (allPoints.isEmpty) return const SizedBox.shrink();
-
-    final minY = allPoints.map((d) => d.y).reduce((a, b) => a < b ? a : b);
-    final maxY = allPoints.map((d) => d.y).reduce((a, b) => a > b ? a : b);
-    final yRange = maxY - minY;
-    final yPadding = yRange < 10 ? 5.0 : yRange * 0.12;
-    final effectiveMinY = (minY - yPadding).clamp(0.0, double.infinity);
-    final effectiveMaxY = maxY + yPadding;
-    final screenW = MediaQuery.of(context).size.width;
-
-    final chartWidth = isLapBased
-        ? (spots1.length * 22.0).clamp(400.0, 4000.0)
-        : (screenW * 3.0).clamp(600.0, 6000.0);
-
-    final xInterval = isLapBased
-        ? (spots1.length / 8).roundToDouble().clamp(1.0, 10.0)
-        : (allPoints.last.x / 10).roundToDouble().clamp(100.0, 1000.0);
+    if (d1.data.isEmpty && d2.data.isEmpty) return const SizedBox.shrink();
 
     return Column(
       children: [
-        // Legend
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -965,116 +835,14 @@ class _ComparisonGraph extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 8),
-        Container(
-          height: _graphHeight + _xAxisHeight,
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.cardBorder),
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  width: _yAxisWidth,
-                  decoration: const BoxDecoration(
-                    color: AppColors.surface,
-                    border: Border(
-                        right: BorderSide(
-                            color: AppColors.cardBorder, width: 1)),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.only(
-                        top: 8, bottom: _xAxisHeight + 4),
-                    child: CustomPaint(
-                      painter: _SimpleYAxisPainter(
-                          minY: effectiveMinY,
-                          maxY: effectiveMaxY,
-                          metric: data.metric),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    physics: const BouncingScrollPhysics(),
-                    child: SizedBox(
-                      width: chartWidth,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(4, 8, 12, 0),
-                        child: LineChart(LineChartData(
-                          gridData: FlGridData(
-                            show: true,
-                            drawVerticalLine: true,
-                            getDrawingHorizontalLine: (_) => const FlLine(
-                                color: Color(0xFF252525), strokeWidth: 1),
-                            getDrawingVerticalLine: (_) => const FlLine(
-                                color: Color(0xFF1E1E1E), strokeWidth: 0.5),
-                          ),
-                          titlesData: FlTitlesData(
-                            leftTitles: const AxisTitles(
-                                sideTitles: SideTitles(showTitles: false)),
-                            rightTitles: const AxisTitles(
-                                sideTitles: SideTitles(showTitles: false)),
-                            topTitles: const AxisTitles(
-                                sideTitles: SideTitles(showTitles: false)),
-                            bottomTitles: AxisTitles(
-                              sideTitles: SideTitles(
-                                showTitles: true,
-                                reservedSize: _xAxisHeight,
-                                interval: xInterval,
-                                getTitlesWidget: (v, meta) =>
-                                    SideTitleWidget(
-                                  axisSide: meta.axisSide,
-                                  child: Text(
-                                    isLapBased
-                                        ? 'L${v.toInt()}'
-                                        : '${v.toInt()}m',
-                                    style: GoogleFonts.barlow(
-                                        fontSize: 10,
-                                        color: const Color(0xFF999999),
-                                        fontWeight: FontWeight.w500),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          borderData: FlBorderData(show: false),
-                          minY: effectiveMinY,
-                          maxY: effectiveMaxY,
-                          lineBarsData: [
-                            LineChartBarData(
-                              spots: spots1,
-                              isCurved: true,
-                              curveSmoothness: 0.15,
-                              color: color1,
-                              barWidth: 2,
-                              isStrokeCapRound: true,
-                              dotData: FlDotData(show: isLapBased),
-                              belowBarData: BarAreaData(show: false),
-                            ),
-                            LineChartBarData(
-                              spots: spots2,
-                              isCurved: true,
-                              curveSmoothness: 0.15,
-                              color: color2,
-                              barWidth: 2,
-                              isStrokeCapRound: true,
-                              dotData: FlDotData(show: isLapBased),
-                              belowBarData: BarAreaData(show: false),
-                              dashArray: [6, 3], // dashed for driver 2
-                            ),
-                          ],
-                        )),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+        TelemetryChart(
+          series: [
+            TelemetrySeries(label: d1.driver, color: color1, points: d1.data),
+            TelemetrySeries(label: d2.driver, color: color2, points: d2.data),
+          ],
+          metric: data.metric,
+          metricUnit: data.metricUnit,
+          height: 240.0,
         ),
         const SizedBox(height: 6),
         Row(
@@ -1118,54 +886,6 @@ class _LegendDot extends StatelessWidget {
       ],
     );
   }
-}
-
-// ── Shared Y-axis painter ─────────────────────────────────────────────────────
-
-class _SimpleYAxisPainter extends CustomPainter {
-  final double minY;
-  final double maxY;
-  final String metric;
-
-  const _SimpleYAxisPainter(
-      {required this.minY, required this.maxY, required this.metric});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const textStyle = TextStyle(
-        color: Color(0xFFAAAAAA),
-        fontSize: 10,
-        fontFamily: 'Barlow',
-        fontWeight: FontWeight.w500);
-    const labelCount = 5;
-    for (int i = 0; i <= labelCount; i++) {
-      final fraction = i / labelCount;
-      final value = maxY - (maxY - minY) * fraction;
-      final y = size.height * fraction;
-      final tp = TextPainter(
-        text: TextSpan(text: _fmt(value), style: textStyle),
-        textDirection: TextDirection.ltr,
-      )..layout(maxWidth: size.width - 6);
-      tp.paint(canvas, Offset(size.width - tp.width - 4, y - tp.height / 2));
-      final tick = Paint()..color = const Color(0xFF3A3A3A)..strokeWidth = 1;
-      canvas.drawLine(
-          Offset(size.width - 2, y), Offset(size.width, y), tick);
-    }
-  }
-
-  String _fmt(double v) {
-    if (metric == 'lap_time') {
-      final m = (v ~/ 60).toInt();
-      final s = v % 60;
-      return m > 0 ? '$m:${s.toStringAsFixed(0)}' : s.toStringAsFixed(1);
-    }
-    if (v >= 1000) return '${(v / 1000).toStringAsFixed(1)}k';
-    return v.toStringAsFixed(0);
-  }
-
-  @override
-  bool shouldRepaint(_SimpleYAxisPainter old) =>
-      old.minY != minY || old.maxY != maxY;
 }
 
 // ── Insight card ──────────────────────────────────────────────────────────────

@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 
@@ -10,11 +11,18 @@ class DioClient {
   final _storage = const FlutterSecureStorage();
 
   DioClient._internal() {
+    final envUrl = dotenv.isInitialized
+        ? dotenv.maybeGet('API_BASE_URL')?.trim()
+        : null;
+    final baseUrl = (envUrl != null && envUrl.isNotEmpty)
+        ? envUrl
+        : 'https://dataf1-backend.onrender.com';
+
     dio = Dio(
       BaseOptions(
-       baseUrl: 'https://dataf1-backend.onrender.com',
-        connectTimeout: const Duration(seconds: 60),
-        receiveTimeout: const Duration(seconds: 120),
+        baseUrl: baseUrl,
+        connectTimeout: const Duration(seconds: 15),
+        receiveTimeout: const Duration(seconds: 90),
         headers: {'Content-Type': 'application/json'},
       ),
     );
@@ -32,6 +40,7 @@ class DioClient {
 class _AuthInterceptor extends Interceptor {
   final FlutterSecureStorage _storage;
   final Dio _dio;
+  String? _accessToken;
 
   _AuthInterceptor(this._storage, this._dio);
 
@@ -40,9 +49,10 @@ class _AuthInterceptor extends Interceptor {
     RequestOptions options,
     RequestInterceptorHandler handler,
   ) async {
-    final token = await _storage.read(key: 'access_token');
-    if (token != null) {
-      options.headers['Authorization'] = 'Bearer $token';
+    // Keychain reads are slow. Reuse the token after the first lookup.
+    _accessToken ??= await _storage.read(key: 'access_token');
+    if (_accessToken != null) {
+      options.headers['Authorization'] = 'Bearer $_accessToken';
     }
     handler.next(options);
   }
@@ -63,6 +73,7 @@ class _AuthInterceptor extends Interceptor {
             options: Options(headers: {'Authorization': null}),
           );
           final newToken = response.data['access_token'] as String;
+          _accessToken = newToken;
           await _storage.write(key: 'access_token', value: newToken);
 
           // Retry original request with new token
@@ -72,6 +83,7 @@ class _AuthInterceptor extends Interceptor {
           return handler.resolve(retryResponse);
         } catch (_) {
           // Refresh failed — clear tokens, let AuthBloc handle navigation
+          _accessToken = null;
           await _storage.deleteAll();
         }
       }

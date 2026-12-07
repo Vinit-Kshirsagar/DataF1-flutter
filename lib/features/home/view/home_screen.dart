@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/loading_shimmer.dart';
+import '../../telemetry/data/telemetry_repository.dart';
 import '../bloc/home_bloc.dart';
 import '../data/home_models.dart';
 
@@ -37,7 +38,15 @@ class _HomeScreenState extends State<HomeScreen> {
       value: _bloc,
       child: BlocListener<HomeBloc, HomeState>(
         listener: (context, state) {
-          if (state is SelectionComplete) {
+          if (state is MetricSelectionReady) {
+            // Series for every metric chip, ready while the list is on screen
+            TelemetryRepository().prefetchDriver(
+              year: state.year,
+              round: state.selectedRace.round,
+              session: state.selectedSession.key,
+              driver: state.selectedDriver.code,
+            );
+          } else if (state is SelectionComplete) {
             // Navigate to telemetry with selection params
             context.go(
               '/telemetry',
@@ -147,12 +156,23 @@ class _HomeScreenState extends State<HomeScreen> {
   // ── Body ─────────────────────────────────────────────────────────────────
 
   Widget _buildBody(BuildContext context, HomeState state) {
-    if (state is HomeLoading ||
-        state is SessionsLoading ||
-        state is DriversLoading) {
+    if (state is HomeLoading) {
       return const Padding(
         padding: EdgeInsets.only(top: 16),
         child: ListLoadingSkeleton(itemCount: 10),
+      );
+    }
+
+    if (state is SessionsLoading || state is DriversLoading) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _backButton(context),
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: ListLoadingSkeleton(itemCount: 10),
+          ),
+        ],
       );
     }
 
@@ -254,7 +274,14 @@ class _HomeScreenState extends State<HomeScreen> {
         ...state.sessions.map((session) => _SelectionTile(
               title: session.name,
               subtitle: session.key,
-              onTap: () => _bloc.add(SessionSelected(session: session)),
+              onTap: () {
+                TelemetryRepository().warmSession(
+                  year: state.year,
+                  round: state.selectedRace.round,
+                  session: session.key,
+                );
+                _bloc.add(SessionSelected(session: session));
+              },
             )),
         const SizedBox(height: 24),
       ],

@@ -79,6 +79,17 @@ class GraphLoadingSkeleton extends StatelessWidget {
               ),
             ),
           ),
+          const SizedBox(height: 16),
+          const Center(
+            child: Text(
+              'Loading telemetry data...',
+              style: TextStyle(
+                color: AppColors.textMuted,
+                fontSize: 12,
+                letterSpacing: 0.4,
+              ),
+            ),
+          ),
         ],
       ),
     );

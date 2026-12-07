@@ -124,11 +124,14 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
           ? currentState.year
           : (currentState as SessionsLoading).year;
       add(LoadRaces(year: year));
-    } else if (currentState is DriversLoaded) {
-      add(RaceSelected(
-        race: currentState.selectedRace,
-        year: currentState.year,
-      ));
+    } else if (currentState is DriversLoaded || currentState is DriversLoading) {
+      final race = currentState is DriversLoaded
+          ? currentState.selectedRace
+          : (currentState as DriversLoading).selectedRace;
+      final year = currentState is DriversLoaded
+          ? currentState.year
+          : (currentState as DriversLoading).year;
+      add(RaceSelected(race: race, year: year));
     } else if (currentState is MetricSelectionReady) {
       add(SessionSelected(session: currentState.selectedSession));
     }

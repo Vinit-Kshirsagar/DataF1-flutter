@@ -11,6 +11,7 @@ class TelemetryLoaded extends TelemetryState {
   final int round;
   final String session;
   final String driver;
+  final bool isRefreshing;
 
   TelemetryLoaded({
     required this.data,
@@ -18,7 +19,21 @@ class TelemetryLoaded extends TelemetryState {
     required this.round,
     required this.session,
     required this.driver,
+    this.isRefreshing = false,
   });
+
+  TelemetryLoaded copyWith({
+    TelemetryData? data,
+    bool? isRefreshing,
+  }) =>
+      TelemetryLoaded(
+        data: data ?? this.data,
+        year: year,
+        round: round,
+        session: session,
+        driver: driver,
+        isRefreshing: isRefreshing ?? this.isRefreshing,
+      );
 }
 
 class ComparisonLoaded extends TelemetryState {
@@ -33,6 +48,13 @@ class ComparisonLoaded extends TelemetryState {
     required this.round,
     required this.session,
   });
+
+  ComparisonLoaded copyWith({ComparisonData? data}) => ComparisonLoaded(
+        data: data ?? this.data,
+        year: year,
+        round: round,
+        session: session,
+      );
 }
 
 class TelemetryEmpty extends TelemetryState {

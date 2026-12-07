@@ -1,4 +1,3 @@
-import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -10,6 +9,7 @@ import '../../../core/widgets/loading_shimmer.dart';
 import '../bloc/telemetry_bloc.dart';
 import '../data/telemetry_models.dart';
 import '../../home/data/home_models.dart';
+import 'widgets/telemetry_chart.dart';
 
 class TelemetryScreen extends StatefulWidget {
   final Map<String, dynamic>? params;
@@ -144,9 +144,22 @@ class _TelemetryScreenState extends State<TelemetryScreen> {
       );
     }
     if (state is TelemetryLoaded) {
-      return _TelemetryContent(
-        data: state.data,
-        onLapChanged: (lap) => _bloc.add(ChangeTelemetryLap(lapNumber: lap)),
+      return Column(
+        children: [
+          if (state.isRefreshing)
+            const LinearProgressIndicator(
+              minHeight: 2,
+              backgroundColor: Colors.transparent,
+              color: AppColors.primary,
+            ),
+          Expanded(
+            child: _TelemetryContent(
+              data: state.data,
+              onLapChanged: (lap) =>
+                  _bloc.add(ChangeTelemetryLap(lapNumber: lap)),
+            ),
+          ),
+        ],
       );
     }
     return const SizedBox.shrink();
@@ -225,7 +238,18 @@ class _TelemetryContent extends StatelessWidget {
         children: [
           _StatsRow(data: data, onLapTap: _isLapBased ? null : () => _showLapPicker(context)),
           const SizedBox(height: 16),
-          _TelemetryGraph(data: data),
+          TelemetryChart(
+            series: [
+              TelemetrySeries(
+                label: data.driver,
+                color: AppColors.teamColor(data.team),
+                points: data.data,
+              ),
+            ],
+            metric: data.metric,
+            metricUnit: data.metricUnit,
+            height: 260.0,
+          ),
           const SizedBox(height: 6),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -485,240 +509,6 @@ class _StatsRow extends StatelessWidget {
     if (mins > 0) return '$mins:${secs.toStringAsFixed(3).padLeft(6, '0')}';
     return secs.toStringAsFixed(3);
   }
-}
-
-// ── Scrollable Graph ──────────────────────────────────────────────────────────
-
-class _TelemetryGraph extends StatelessWidget {
-  final TelemetryData data;
-  const _TelemetryGraph({required this.data});
-
-  static const double _yAxisWidth = 52.0;
-  static const double _graphHeight = 260.0;
-  static const double _xAxisHeight = 28.0;
-
-  @override
-  Widget build(BuildContext context) {
-    if (data.data.isEmpty) {
-      return const _EmptyState(
-          message: 'Data not available for selected parameters');
-    }
-
-    final isLapBased = data.metric == 'lap_time' || data.metric == 'top_speed';
-    final spots = data.data.map((dp) => FlSpot(dp.x, dp.y)).toList();
-    final minY = data.data.map((d) => d.y).reduce((a, b) => a < b ? a : b);
-    final maxY = data.data.map((d) => d.y).reduce((a, b) => a > b ? a : b);
-    final yRange = maxY - minY;
-    final yPadding = yRange < 10 ? 5.0 : yRange * 0.12;
-    final effectiveMinY = (minY - yPadding).clamp(0.0, double.infinity);
-    final effectiveMaxY = maxY + yPadding;
-    final teamColor = AppColors.teamColor(data.team);
-    final screenW = MediaQuery.of(context).size.width;
-
-    final chartWidth = isLapBased
-        ? (data.data.length * 22.0).clamp(500.0, 4000.0)
-        : (screenW * 3.0).clamp(800.0, 6000.0);
-
-    final xInterval = isLapBased
-        ? (data.data.length / 8).roundToDouble().clamp(1.0, 10.0)
-        : (data.data.last.x / 10).roundToDouble().clamp(100.0, 1000.0);
-
-    final chartData = LineChartData(
-      gridData: FlGridData(
-        show: true,
-        drawVerticalLine: true,
-        getDrawingHorizontalLine: (_) =>
-            const FlLine(color: Color(0xFF252525), strokeWidth: 1),
-        getDrawingVerticalLine: (_) =>
-            const FlLine(color: Color(0xFF1E1E1E), strokeWidth: 0.5),
-      ),
-      titlesData: FlTitlesData(
-        leftTitles:
-            const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-        rightTitles:
-            const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-        topTitles:
-            const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-        bottomTitles: AxisTitles(
-          sideTitles: SideTitles(
-            showTitles: true,
-            reservedSize: _xAxisHeight,
-            interval: xInterval,
-            getTitlesWidget: (v, meta) {
-              final label = isLapBased ? 'L${v.toInt()}' : '${v.toInt()}m';
-              return SideTitleWidget(
-                axisSide: meta.axisSide,
-                child: Text(label,
-                    style: GoogleFonts.barlow(
-                        fontSize: 10,
-                        color: const Color(0xFF999999),
-                        fontWeight: FontWeight.w500)),
-              );
-            },
-          ),
-        ),
-      ),
-      borderData: FlBorderData(show: false),
-      minY: effectiveMinY,
-      maxY: effectiveMaxY,
-      lineTouchData: LineTouchData(
-        touchTooltipData: LineTouchTooltipData(
-          getTooltipItems: (spots) => spots
-              .map((s) => LineTooltipItem(
-                    '${_valueLabel(s.y)} ${data.metricUnit}',
-                    GoogleFonts.barlow(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600),
-                  ))
-              .toList(),
-        ),
-      ),
-      lineBarsData: [
-        LineChartBarData(
-          spots: spots,
-          isCurved: true,
-          curveSmoothness: 0.15,
-          color: teamColor,
-          barWidth: isLapBased ? 2.5 : 1.8,
-          isStrokeCapRound: true,
-          dotData: FlDotData(
-            show: isLapBased,
-            getDotPainter: (_, __, ___, ____) => FlDotCirclePainter(
-              radius: 3.5,
-              color: teamColor,
-              strokeWidth: 1.5,
-              strokeColor: Colors.white,
-            ),
-          ),
-          belowBarData: BarAreaData(
-            show: true,
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                teamColor.withValues(alpha: 0.20),
-                teamColor.withValues(alpha: 0.03),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-
-    return Container(
-      height: _graphHeight + _xAxisHeight,
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.cardBorder),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Fixed Y-axis
-            Container(
-              width: _yAxisWidth,
-              decoration: const BoxDecoration(
-                color: AppColors.surface,
-                border: Border(
-                    right: BorderSide(color: AppColors.cardBorder, width: 1)),
-              ),
-              child: Padding(
-                padding:
-                    const EdgeInsets.only(top: 8, bottom: _xAxisHeight + 4),
-                child: CustomPaint(
-                  painter: _YAxisPainter(
-                    minY: effectiveMinY,
-                    maxY: effectiveMaxY,
-                    metric: data.metric,
-                  ),
-                ),
-              ),
-            ),
-            // Scrollable chart
-            Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                child: SizedBox(
-                  width: chartWidth,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 8, 12, 0),
-                    child: LineChart(chartData,
-                        duration: const Duration(milliseconds: 350),
-                        curve: Curves.easeInOut),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  String _valueLabel(double v) {
-    if (data.metric == 'lap_time') {
-      final m = (v ~/ 60).toInt();
-      final s = v % 60;
-      return m > 0
-          ? '$m:${s.toStringAsFixed(3).padLeft(6, '0')}'
-          : s.toStringAsFixed(3);
-    }
-    return v.toStringAsFixed(1);
-  }
-}
-
-// ── Y-axis painter ────────────────────────────────────────────────────────────
-
-class _YAxisPainter extends CustomPainter {
-  final double minY;
-  final double maxY;
-  final String metric;
-
-  const _YAxisPainter(
-      {required this.minY, required this.maxY, required this.metric});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const textStyle = TextStyle(
-      color: Color(0xFFAAAAAA),
-      fontSize: 10,
-      fontFamily: 'Barlow',
-      fontWeight: FontWeight.w500,
-    );
-    const labelCount = 5;
-    for (int i = 0; i <= labelCount; i++) {
-      final fraction = i / labelCount;
-      final value = maxY - (maxY - minY) * fraction;
-      final y = size.height * fraction;
-      final tp = TextPainter(
-        text: TextSpan(text: _formatValue(value), style: textStyle),
-        textDirection: TextDirection.ltr,
-      )..layout(maxWidth: size.width - 6);
-      tp.paint(canvas, Offset(size.width - tp.width - 4, y - tp.height / 2));
-      final tick = Paint()..color = const Color(0xFF3A3A3A)..strokeWidth = 1;
-      canvas.drawLine(
-          Offset(size.width - 2, y), Offset(size.width, y), tick);
-    }
-  }
-
-  String _formatValue(double v) {
-    if (metric == 'lap_time') {
-      final m = (v ~/ 60).toInt();
-      final s = v % 60;
-      return m > 0 ? '$m:${s.toStringAsFixed(0)}' : s.toStringAsFixed(1);
-    }
-    if (v >= 1000) return '${(v / 1000).toStringAsFixed(1)}k';
-    return v.toStringAsFixed(0);
-  }
-
-  @override
-  bool shouldRepaint(_YAxisPainter old) =>
-      old.minY != minY || old.maxY != maxY || old.metric != metric;
 }
 
 // ── AI Insight Summary Card ───────────────────────────────────────────────────

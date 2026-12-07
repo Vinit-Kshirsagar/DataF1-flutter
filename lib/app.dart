@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'core/cache/preload_service.dart';
 import 'features/auth/bloc/auth_bloc.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
@@ -18,10 +19,12 @@ class _DataF1AppState extends State<DataF1App> {
   void initState() {
     super.initState();
     _authBloc.add(AppStarted());
+    PreloadService.instance.start();
   }
 
   @override
   void dispose() {
+    PreloadService.instance.cancel();
     _authBloc.close();
     super.dispose();
   }
