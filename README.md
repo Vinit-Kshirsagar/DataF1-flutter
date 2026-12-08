@@ -7,12 +7,23 @@ The API is [DataF1-backend](https://github.com/Vinit-Kshirsagar/DataF1-backend).
 ## What you can do
 
 - Walk the season calendar. The next race is called out at the top. Back moves one step: graph, metric, driver, session, race.
-- Open a lap graph. Tap the line and the distance and value stay on screen. The axis marks corners as T1, T2, and so on when the track map has loaded.
-- Drag the lap slider, or tap a corner on the circuit outline, to inspect a short stretch. That stretch is requested again so the line stays detailed.
-- Export the graph you are looking at as a PNG, including a comparison of two drivers.
+- Open a lap graph for throttle, brake, speed, lap time, or top speed. Tap the line and the distance and value stay on screen after you lift your finger.
+- Read a corner at a time. A circuit outline sits above the graph. Tap a corner, or drag the lap slider, and the chart zooms to that stretch. The axis labels the corners T1, T2, and so on, so a short section shows the small changes in the trace.
+- Compare two drivers on the same graph, with the same corner and slider controls.
+- Export the graph you are looking at. The share sheet sends a PNG of the current view: one driver or a comparison, the selected stretch, and the turn marks that are on screen.
 - Open race and qualifying results from a race card.
-- Read the current drivers' and constructors' championships on separate tabs.
+- Read the current drivers' and constructors' championships on separate tabs. These are live tables, not a prediction model.
 - Sign in to open Profile. The rest of the app works without an account.
+
+## Graphs, corners, and export
+
+The telemetry and explore screens share the same chart.
+
+The circuit outline is loaded with the session. Each corner is a dot you can tap. The lap slider is always on the graph, so you can narrow any part of the lap without picking a preset section first. A narrowed range is fetched again from the API, which resamples that window so the line stays detailed instead of stretching a few points across the screen.
+
+Turn numbers are drawn on the distance axis when the track map has corner distances. If those distances are missing, the app still spaces T1, T2, and so on along the lap so the corners stay readable.
+
+Export captures the graph that is on screen, including the corner window and the comparison overlay when two drivers are selected. The image is written as a PNG and handed to the system share sheet.
 
 ## Stack
 
