@@ -64,12 +64,14 @@ class _ComparisonSummaryLoaded extends TelemetryEvent {
   final String driver1;
   final String driver2;
   final String metric;
+  final int lapNumber;
   final String summary;
 
   _ComparisonSummaryLoaded({
     required this.driver1,
     required this.driver2,
     required this.metric,
+    required this.lapNumber,
     required this.summary,
   });
 }

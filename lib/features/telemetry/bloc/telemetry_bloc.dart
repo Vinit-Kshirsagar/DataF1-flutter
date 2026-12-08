@@ -25,12 +25,30 @@ class TelemetryBloc extends Bloc<TelemetryEvent, TelemetryState> {
 
   Future<void> _onLoad(LoadTelemetry event, Emitter<TelemetryState> emit) async {
     final current = state;
-    if (current is TelemetryLoaded &&
+    final peeked = _repo.peek(
+      year: event.year,
+      round: event.round,
+      session: event.session,
+      driver: event.driver,
+      metric: event.metric,
+      lapNumber: event.lapNumber,
+    );
+    if (peeked != null) {
+      emit(TelemetryLoaded(
+        data: peeked,
+        year: event.year,
+        round: event.round,
+        session: event.session,
+        driver: event.driver,
+        requestedLap: event.lapNumber,
+        insightPending: true,
+      ));
+    } else if (current is TelemetryLoaded &&
         current.year == event.year &&
         current.round == event.round &&
         current.session == event.session &&
         current.driver == event.driver) {
-      emit(current.copyWith(isRefreshing: true));
+      emit(current.copyWith(isRefreshing: true, insightPending: true));
     } else {
       emit(TelemetryLoading());
     }
@@ -59,6 +77,8 @@ class TelemetryBloc extends Bloc<TelemetryEvent, TelemetryState> {
         round: event.round,
         session: event.session,
         driver: event.driver,
+        requestedLap: event.lapNumber,
+        insightPending: true,
       ));
 
       // Fetch full AI summary asynchronously so graph plotting is never blocked
@@ -99,12 +119,12 @@ class TelemetryBloc extends Bloc<TelemetryEvent, TelemetryState> {
           lapNumber: lapNumber,
         )
         .then((summary) {
-      if (!isClosed && summary != null && summary.isNotEmpty) {
+      if (!isClosed) {
         add(_SummaryLoaded(
           driver: driver,
           metric: metric,
           lapNumber: lapNumber,
-          summary: summary,
+          summary: summary ?? '',
         ));
       }
     });
@@ -142,12 +162,13 @@ class TelemetryBloc extends Bloc<TelemetryEvent, TelemetryState> {
           lapNumber: lapNumber,
         )
         .then((summary) {
-      if (!isClosed && summary != null && summary.isNotEmpty) {
+      if (!isClosed) {
         add(_ComparisonSummaryLoaded(
           driver1: driver1,
           driver2: driver2,
           metric: metric,
-          summary: summary,
+          lapNumber: lapNumber,
+          summary: summary ?? '',
         ));
       }
     });
@@ -161,9 +182,13 @@ class TelemetryBloc extends Bloc<TelemetryEvent, TelemetryState> {
     if (current is ComparisonLoaded &&
         current.data.driver1.driver == event.driver1 &&
         current.data.driver2.driver == event.driver2 &&
-        current.data.metric == event.metric) {
+        current.data.metric == event.metric &&
+        current.requestedLap == event.lapNumber) {
       emit(current.copyWith(
-        data: current.data.copyWith(summary: event.summary),
+        data: event.summary.isEmpty
+            ? current.data
+            : current.data.copyWith(summary: event.summary),
+        insightPending: false,
       ));
     }
   }
@@ -175,9 +200,14 @@ class TelemetryBloc extends Bloc<TelemetryEvent, TelemetryState> {
     final current = state;
     if (current is TelemetryLoaded &&
         current.driver == event.driver &&
-        current.data.metric == event.metric) {
+        current.data.metric == event.metric &&
+        current.requestedLap == event.lapNumber) {
       emit(current.copyWith(
-        data: current.data.copyWith(summary: event.summary),
+        data: event.summary.isEmpty
+            ? current.data
+            : current.data.copyWith(summary: event.summary),
+        insightPending: false,
+        isRefreshing: false,
       ));
     }
   }
@@ -218,7 +248,27 @@ class TelemetryBloc extends Bloc<TelemetryEvent, TelemetryState> {
     LoadComparison event,
     Emitter<TelemetryState> emit,
   ) async {
-    emit(TelemetryLoading());
+    final peeked = _repo.peekComparison(
+      year: event.year,
+      round: event.round,
+      session: event.session,
+      driver1: event.driver1,
+      driver2: event.driver2,
+      metric: event.metric,
+      lapNumber: event.lapNumber,
+    );
+    if (peeked != null) {
+      emit(ComparisonLoaded(
+        data: peeked,
+        year: event.year,
+        round: event.round,
+        session: event.session,
+        requestedLap: event.lapNumber,
+        insightPending: true,
+      ));
+    } else {
+      emit(TelemetryLoading());
+    }
     try {
       final data = await _repo.getComparison(
         year: event.year,
@@ -234,6 +284,8 @@ class TelemetryBloc extends Bloc<TelemetryEvent, TelemetryState> {
         year: event.year,
         round: event.round,
         session: event.session,
+        requestedLap: event.lapNumber,
+        insightPending: true,
       ));
       _fetchComparisonSummaryAsync(
         year: event.year,
