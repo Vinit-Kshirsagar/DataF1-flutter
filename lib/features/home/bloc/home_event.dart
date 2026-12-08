@@ -29,3 +29,5 @@ class MetricSelected extends HomeEvent {
 }
 
 class SelectionStepBack extends HomeEvent {}
+
+class RestoreMetricStep extends HomeEvent {}

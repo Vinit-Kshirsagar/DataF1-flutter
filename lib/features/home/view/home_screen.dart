@@ -47,8 +47,7 @@ class _HomeScreenState extends State<HomeScreen> {
               driver: state.selectedDriver.code,
             );
           } else if (state is SelectionComplete) {
-            // Navigate to telemetry with selection params
-            context.go(
+            context.push(
               '/telemetry',
               extra: {
                 'race': state.race, 'year': state.year,
@@ -57,8 +56,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 'metric': state.metric,
               },
             );
-            // Reset for next visit
-            _bloc.add(LoadRaces(year: DateTime.now().year));
+            // Stay on the metric step so Back from the graph returns here.
+            _bloc.add(RestoreMetricStep());
           }
         },
         child: Scaffold(
@@ -87,56 +86,81 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildHeader(BuildContext context, HomeState state) {
     return SliverAppBar(
       backgroundColor: AppColors.background,
-      expandedHeight: 120,
+      expandedHeight: 148,
       floating: true,
       pinned: true,
       elevation: 0,
       bottom: const PreferredSize(
         preferredSize: Size.fromHeight(1),
-        child: Divider(height: 1, color: AppColors.primaryBorder),
+        child: Divider(height: 1, color: AppColors.cardBorder),
       ),
       flexibleSpace: FlexibleSpaceBar(
-        background: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.end,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              RichText(
-                text: TextSpan(
-                  children: [
-                    TextSpan(
-                      text: 'DATA',
-                      style: GoogleFonts.barlowCondensed(
-                        fontSize: 36,
-                        fontWeight: FontWeight.w900,
-                        fontStyle: FontStyle.italic,
-                        color: Colors.white,
-                      ),
-                    ),
-                    TextSpan(
-                      text: 'F1',
-                      style: GoogleFonts.barlowCondensed(
-                        fontSize: 36,
-                        fontWeight: FontWeight.w900,
-                        fontStyle: FontStyle.italic,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                  ],
+        background: Stack(
+          fit: StackFit.expand,
+          children: [
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF2A0A08), AppColors.background],
                 ),
               ),
-              Text(
-                _subtitleForState(state),
-                style: GoogleFonts.barlow(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 1.5,
-                  color: AppColors.textSecondary,
-                ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.end,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  RichText(
+                    text: TextSpan(
+                      children: [
+                        TextSpan(
+                          text: 'DATA',
+                          style: GoogleFonts.barlowCondensed(
+                            fontSize: 40,
+                            fontWeight: FontWeight.w900,
+                            fontStyle: FontStyle.italic,
+                            color: Colors.white,
+                            height: 0.9,
+                          ),
+                        ),
+                        TextSpan(
+                          text: 'F1',
+                          style: GoogleFonts.barlowCondensed(
+                            fontSize: 40,
+                            fontWeight: FontWeight.w900,
+                            fontStyle: FontStyle.italic,
+                            color: AppColors.primary,
+                            height: 0.9,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Read a lap without the engineering.',
+                    style: GoogleFonts.barlow(
+                      fontSize: 13,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    _subtitleForState(state),
+                    style: GoogleFonts.barlow(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.6,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -248,14 +272,40 @@ class _HomeScreenState extends State<HomeScreen> {
   // ── Race list ─────────────────────────────────────────────────────────────
 
   Widget _buildRaceList(BuildContext context, List<RaceModel> races) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    RaceModel? next;
+    for (final race in races) {
+      final dt = DateTime.tryParse(race.date);
+      if (dt != null && !dt.isBefore(today)) {
+        next = race;
+        break;
+      }
+    }
+    final List<RaceModel> rest;
+    Widget? hero;
+    if (next == null) {
+      rest = races;
+    } else {
+      final featured = next;
+      rest = races.where((race) => race.round != featured.round).toList();
+      hero = _NextRaceHero(
+        race: featured,
+        year: now.year,
+        onOpen: () => _bloc.add(RaceSelected(race: featured, year: now.year)),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _sectionLabel('${DateTime.now().year} SEASON'),
-        ...races.map((race) => _RaceCard(
+        const _StepProgress(index: 0),
+        if (hero != null) hero,
+        _sectionLabel(hero == null ? '${now.year} SEASON' : 'FULL CALENDAR'),
+        ...rest.map((race) => _RaceCard(
               race: race,
-              year: DateTime.now().year,
-              onTap: () => _bloc.add(RaceSelected(race: race, year: DateTime.now().year)),
+              year: now.year,
+              isNext: false,
+              onTap: () => _bloc.add(RaceSelected(race: race, year: now.year)),
             )),
         const SizedBox(height: 24),
       ],
@@ -269,6 +319,7 @@ class _HomeScreenState extends State<HomeScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _backButton(context),
+        const _StepProgress(index: 1),
         _selectionBreadcrumb(state.selectedRace.name),
         _sectionLabel('SESSIONS'),
         ...state.sessions.map((session) => _SelectionTile(
@@ -295,6 +346,7 @@ class _HomeScreenState extends State<HomeScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _backButton(context),
+        const _StepProgress(index: 2),
         _selectionBreadcrumb(
           '${state.selectedRace.name} · ${state.selectedSession.name}',
         ),
@@ -315,6 +367,7 @@ class _HomeScreenState extends State<HomeScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _backButton(context),
+        const _StepProgress(index: 3),
         _selectionBreadcrumb(
           '${state.selectedRace.name} · ${state.selectedDriver.code}',
         ),
@@ -322,6 +375,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ...state.metrics.map((metric) => _SelectionTile(
               title: metric.label,
               subtitle: metric.unit,
+              icon: _metricIcon(metric.key),
               onTap: () => _bloc.add(MetricSelected(metric: metric)),
             )),
         const SizedBox(height: 24),
@@ -391,12 +445,214 @@ class _HomeScreenState extends State<HomeScreen> {
 
 // ── Race card ─────────────────────────────────────────────────────────────────
 
+class _StepProgress extends StatelessWidget {
+  final int index;
+  static const _labels = ['Race', 'Session', 'Driver', 'Metric'];
+
+  const _StepProgress({required this.index});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < _labels.length; i++) ...[
+            if (i > 0)
+              Expanded(
+                child: Container(
+                  height: 1,
+                  margin: const EdgeInsets.only(top: 9),
+                  color: i <= index ? AppColors.primary : AppColors.cardBorder,
+                ),
+              ),
+            Column(
+              children: [
+                Container(
+                  width: 18,
+                  height: 18,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: i <= index ? AppColors.primary : AppColors.surface,
+                    border: Border.all(
+                      color: i <= index ? AppColors.primary : AppColors.cardBorder,
+                    ),
+                  ),
+                  child: Text(
+                    '${i + 1}',
+                    style: GoogleFonts.barlow(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: i <= index ? Colors.white : AppColors.textMuted,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _labels[i].toUpperCase(),
+                  style: GoogleFonts.barlow(
+                    fontSize: 8,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.6,
+                    color: i == index ? AppColors.primary : AppColors.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _NextRaceHero extends StatelessWidget {
+  final RaceModel race;
+  final int year;
+  final VoidCallback onOpen;
+
+  const _NextRaceHero({
+    required this.race,
+    required this.year,
+    required this.onOpen,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF3A100C), AppColors.surface],
+          ),
+          border: Border.all(color: AppColors.primaryBorder),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'NEXT ON THE CALENDAR',
+                style: GoogleFonts.barlow(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.6,
+                  color: AppColors.primary,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                race.round.toString().padLeft(2, '0'),
+                style: GoogleFonts.barlowCondensed(
+                  fontSize: 42,
+                  fontWeight: FontWeight.w900,
+                  fontStyle: FontStyle.italic,
+                  color: Colors.white,
+                  height: 0.9,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                race.name,
+                style: GoogleFonts.barlowCondensed(
+                  fontSize: 26,
+                  fontWeight: FontWeight.w800,
+                  fontStyle: FontStyle.italic,
+                  color: Colors.white,
+                  height: 1,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '${race.country} · ${race.circuit} · ${_formatRaceDate(race.date)}',
+                style: GoogleFonts.barlow(
+                  fontSize: 13,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: onOpen,
+                      child: Container(
+                        height: 44,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: AppColors.primary,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          'OPEN TELEMETRY',
+                          style: GoogleFonts.barlow(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.1,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  GestureDetector(
+                    onTap: () => context.push(
+                      '/results',
+                      extra: {
+                        'year': year,
+                        'round': race.round,
+                        'raceName': race.name,
+                      },
+                    ),
+                    child: Container(
+                      height: 44,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppColors.cardBorder),
+                      ),
+                      child: Text(
+                        'RESULTS',
+                        style: GoogleFonts.barlow(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.1,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _RaceCard extends StatelessWidget {
   final RaceModel race;
   final int year;
+  final bool isNext;
   final VoidCallback onTap;
 
-  const _RaceCard({required this.race, required this.year, required this.onTap});
+  const _RaceCard({
+    required this.race,
+    required this.year,
+    required this.isNext,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -405,106 +661,109 @@ class _RaceCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(
+          color: isNext ? AppColors.primaryBorder : AppColors.cardBorder,
+        ),
       ),
-      child: Column(
-        children: [
-          // Main tap area — select race for telemetry
-          GestureDetector(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+        child: Row(
+          children: [
+            GestureDetector(
+              onTap: onTap,
+              behavior: HitTestBehavior.opaque,
               child: Row(
                 children: [
                   Container(
-                    width: 40,
-                    height: 40,
+                    width: 42,
+                    height: 42,
                     decoration: BoxDecoration(
-                      color: AppColors.primaryDim,
-                      borderRadius: BorderRadius.circular(8),
+                      color: isNext ? AppColors.primary : AppColors.primaryDim,
+                      borderRadius: BorderRadius.circular(10),
                     ),
                     alignment: Alignment.center,
                     child: Text(
-                      'R${race.round}',
+                      race.round.toString().padLeft(2, '0'),
                       style: GoogleFonts.barlowCondensed(
-                        fontSize: 14,
+                        fontSize: 18,
                         fontWeight: FontWeight.w800,
-                        color: AppColors.primary,
+                        color: isNext ? Colors.white : AppColors.primary,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: GestureDetector(
+                onTap: onTap,
+                behavior: HitTestBehavior.opaque,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        Text(
-                          race.name,
-                          style: GoogleFonts.barlow(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textPrimary,
+                        Flexible(
+                          child: Text(
+                            race.name,
+                            style: GoogleFonts.barlow(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textPrimary,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${race.circuit} · ${race.date}',
-                          style: GoogleFonts.barlow(
-                            fontSize: 12,
-                            color: AppColors.textSecondary,
+                        if (isNext) ...[
+                          const SizedBox(width: 8),
+                          Text(
+                            'NEXT',
+                            style: GoogleFonts.barlow(
+                              fontSize: 9,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.1,
+                              color: AppColors.primary,
+                            ),
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        ],
                       ],
                     ),
-                  ),
-                  const Icon(Icons.chevron_right,
-                      color: AppColors.textMuted, size: 20),
-                ],
-              ),
-            ),
-          ),
-          // Results button
-          GestureDetector(
-            onTap: () => context.push(
-              '/results',
-              extra: {
-                'year': year,
-                'round': race.round,
-                'raceName': race.name,
-              },
-            ),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              decoration: const BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: AppColors.cardBorder, width: 1),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${race.circuit} · ${_formatRaceDate(race.date)}',
+                      style: GoogleFonts.barlow(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
                 ),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.emoji_events_outlined,
-                      size: 14, color: AppColors.textSecondary),
-                  const SizedBox(width: 6),
-                  Text(
-                    'VIEW RESULTS',
-                    style: GoogleFonts.barlow(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.2,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
             ),
-          ),
-        ],
+            IconButton(
+              tooltip: 'Results',
+              onPressed: () => context.push(
+                '/results',
+                extra: {
+                  'year': year,
+                  'round': race.round,
+                  'raceName': race.name,
+                },
+              ),
+              icon: const Icon(Icons.emoji_events_outlined,
+                  size: 18, color: AppColors.textSecondary),
+            ),
+            GestureDetector(
+              onTap: onTap,
+              child: const Icon(Icons.chevron_right,
+                  color: AppColors.textMuted, size: 20),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -512,15 +771,42 @@ class _RaceCard extends StatelessWidget {
 
 // ── Generic selection tile ────────────────────────────────────────────────────
 
+IconData _metricIcon(String key) {
+  switch (key) {
+    case 'brake':
+      return Icons.album_outlined;
+    case 'speed':
+      return Icons.speed;
+    case 'lap_time':
+      return Icons.timer_outlined;
+    case 'top_speed':
+      return Icons.bolt;
+    default:
+      return Icons.linear_scale;
+  }
+}
+
+String _formatRaceDate(String raw) {
+  final dt = DateTime.tryParse(raw);
+  if (dt == null) return raw;
+  const months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+  return '${dt.day} ${months[dt.month - 1]}';
+}
+
 class _SelectionTile extends StatelessWidget {
   final String title;
   final String subtitle;
+  final IconData? icon;
   final VoidCallback onTap;
 
   const _SelectionTile({
     required this.title,
     required this.subtitle,
     required this.onTap,
+    this.icon,
   });
 
   @override
@@ -537,6 +823,10 @@ class _SelectionTile extends StatelessWidget {
         ),
         child: Row(
           children: [
+            if (icon != null) ...[
+              Icon(icon, size: 18, color: AppColors.primary),
+              const SizedBox(width: 12),
+            ],
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -610,16 +900,29 @@ class _DriverTile extends StatelessWidget {
             ),
             const SizedBox(width: 14),
             // Driver code badge
-            Text(
-              driver.code,
-              style: GoogleFonts.barlowCondensed(
-                fontSize: 20,
-                fontWeight: FontWeight.w900,
-                fontStyle: FontStyle.italic,
-                color: AppColors.textPrimary,
+            SizedBox(
+              width: 52,
+              child: Text(
+                driver.code,
+                style: GoogleFonts.barlowCondensed(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                  fontStyle: FontStyle.italic,
+                  color: teamColor,
+                ),
               ),
             ),
-            const SizedBox(width: 12),
+            if (driver.number != null && driver.number!.isNotEmpty) ...[
+              Text(
+                driver.number!,
+                style: GoogleFonts.barlow(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textMuted,
+                ),
+              ),
+              const SizedBox(width: 10),
+            ],
             // Driver details
             Expanded(
               child: Column(
