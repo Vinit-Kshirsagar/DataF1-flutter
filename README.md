@@ -1,213 +1,118 @@
-# DataF1 — Flutter App
+# DataF1 — Flutter app
 
-> Formula 1 telemetry interpretation and insight system — Flutter mobile frontend
+iOS and Android client for DataF1. You pick a race, a session, and a driver, then read throttle, brake, speed, lap time, or top speed as a graph, with a short insight under it.
 
-DataF1 is **not** an F1 stats app. It is a telemetry interpretation system that converts raw F1 data into visual graphs and plain-English AI summaries that any fan can understand. This repo is the Flutter mobile app that users interact with.
+The API is [DataF1-backend](https://github.com/Vinit-Kshirsagar/DataF1-backend). Point this app at a running copy of that service.
 
----
+## What you can do
 
-## Tech Stack
+- Walk the season calendar. The next race is called out at the top. Back moves one step: graph, metric, driver, session, race.
+- Open a lap graph. Tap the line and the distance and value stay on screen. The axis marks corners as T1, T2, and so on when the track map has loaded.
+- Drag the lap slider, or tap a corner on the circuit outline, to inspect a short stretch. That stretch is requested again so the line stays detailed.
+- Export the graph you are looking at as a PNG, including a comparison of two drivers.
+- Open race and qualifying results from a race card.
+- Read the current drivers' and constructors' championships on separate tabs.
+- Sign in to open Profile. The rest of the app works without an account.
 
-| Concern | Library | Version |
-|---|---|---|
-| Framework | Flutter / Dart | 3.19.0 / 3.3.0 |
-| State Management | flutter_bloc | 8.1.3 |
-| Networking | Dio | 5.4.0 |
-| Charting | fl_chart | 0.66.0 |
-| Routing | go_router | 13.2.0 |
-| Token Storage | flutter_secure_storage | 9.0.0 |
-| Fonts | google_fonts (Barlow) | 6.2.1 |
-| Loading States | shimmer | 3.0.0 |
+## Stack
 
----
+| Concern | Library |
+|---|---|
+| UI | Flutter, Dart `>=3.3.0 <4.0.0` |
+| State | flutter_bloc |
+| HTTP | Dio |
+| Routes | go_router |
+| On-device cache | shared_preferences |
+| Tokens | flutter_secure_storage |
+| Graph | Custom-painted chart in `telemetry_chart.dart` |
+| Share | share_plus |
 
-## Project Structure
+`fl_chart` is still listed in `pubspec.yaml`. The telemetry screen draws with its own painter.
+
+## Layout
 
 ```
-dataf1-flutter/
-├── lib/
-│   ├── main.dart                    # Entry point — system UI, orientation lock
-│   ├── app.dart                     # MaterialApp.router with AuthBloc at root
-│   ├── core/
-│   │   ├── constants/
-│   │   │   └── app_colors.dart      # Single source of truth for all colors
-│   │   ├── theme/
-│   │   │   └── app_theme.dart       # Full dark ThemeData — Barlow typography
-│   │   ├── network/
-│   │   │   └── dio_client.dart      # Dio singleton, auth + error interceptors
-│   │   ├── router/
-│   │   │   └── app_router.dart      # go_router — all routes, auth guard
-│   │   └── widgets/
-│   │       ├── loading_shimmer.dart # Shimmer skeletons for all loading states
-│   │       └── main_shell.dart      # Bottom navigation shell
-│   └── features/
-│       ├── auth/                    # Login, Register, AuthBloc, AuthRepository
-│       ├── home/                    # Home screen, race selection (Block 2)
-│       ├── telemetry/               # Telemetry graph + AI summary (Block 3)
-│       ├── predictions/             # Race predictions (Block 5)
-│       └── profile/                 # User profile, saved drivers, logout
-├── test/                            # Widget and BLoC tests
-├── android/                         # Android platform config
-├── ios/                             # iOS platform config
-└── pubspec.yaml                     # Dependencies
+lib/
+  main.dart                     orientation and .env
+  app.dart                      theme, router, startup preload
+  core/
+    constants/app_colors.dart   colors and team colors
+    theme/app_theme.dart
+    network/dio_client.dart     base URL, auth header, errors
+    cache/                      on-device TTL cache and startup preload
+    router/app_router.dart
+    widgets/                    bottom navigation, loading skeletons
+  features/
+    auth/                       login, register, JWT
+    home/                       race → session → driver → metric
+    telemetry/                  graph, track map, comparison, export
+    results/                    race and qualifying classification
+    predictions/                championship tables
+    profile/                    signed-in account
 ```
 
-Each feature follows the same internal structure:
-```
-feature/
-├── bloc/       # BLoC: event, state, bloc files
-├── data/       # Repository: API calls and local storage
-└── view/       # Screens: UI only, no business logic
-```
+A feature is split into `bloc/`, `data/`, and `view/` when it has all three. Predictions and results call their repositories from the screen.
 
----
+## Run it locally
 
-## Local Setup
-
-### Prerequisites
-- Flutter 3.19.0 (`flutter --version` to check)
-- Dart 3.3.0
-- iOS Simulator (Mac) or Android Emulator
-- DataF1 backend running locally or on Render
-
-### Steps
+You need a Flutter SDK that satisfies the Dart constraint above, and the backend listening on port 8000.
 
 ```bash
-# 1. Clone the project
-git clone https://github.com/YOUR_USERNAME/dataf1-flutter.git
-cd dataf1-flutter
-
-# 2. Install dependencies
+git clone https://github.com/Vinit-Kshirsagar/DataF1-flutter.git
+cd DataF1-flutter
 flutter pub get
+```
 
-# 3. Set up environment
-# Create a .env file in the project root:
-echo "API_BASE_URL=http://YOUR_MAC_IP:8000" > .env
-# Use your local network IP, not localhost (for simulator)
-# Find it with: ipconfig getifaddr en0
+Create `.env` in the project root:
 
-# 4. Run the app
+```bash
+# iOS Simulator can use the Mac directly
+API_BASE_URL=http://127.0.0.1:8000
+
+# Android emulator reaches the host at 10.0.2.2
+# API_BASE_URL=http://10.0.2.2:8000
+
+# A physical phone needs your computer's LAN address
+# API_BASE_URL=http://192.168.1.6:8000
+```
+
+`lib/core/network/dio_client.dart` falls back to the hosted API if `API_BASE_URL` is missing. For local work, set the variable.
+
+```bash
 flutter run
 ```
 
-> ⚠️ When running on iOS Simulator, use your Mac's local network IP (e.g. `192.168.1.6:8000`) not `localhost:8000`. The simulator's localhost is not your Mac.
+iOS needs local networking permission, which is already set in `ios/Runner/Info.plist`.
 
----
+## Screens
 
-## Architecture — BLoC Pattern
-
-Every feature is strictly separated into three layers:
-
-```
-View (Widget)
-    │  dispatches events
-    ▼
-BLoC
-    │  calls repository methods
-    ▼
-Repository
-    │  makes HTTP calls via Dio
-    ▼
-FastAPI Backend
-```
-
-**Rules:**
-- Widgets contain UI and event dispatches only — no business logic
-- BLoCs call repositories, never Dio directly
-- Every data-loading screen implements exactly 4 states: Loading (shimmer), Success, Empty, Error
-
----
-
-## Design System
-
-All colors are in `lib/core/constants/app_colors.dart`. Never use hardcoded hex values.
-
-| Token | Hex | Usage |
+| Route | What it is | Sign-in |
 |---|---|---|
-| `AppColors.background` | `#0F0F0F` | Main scaffold background |
-| `AppColors.surface` | `#1A1A1A` | Cards, bottom sheets |
-| `AppColors.primary` | `#FF1500` | F1 red — buttons, active states, accents |
-| `AppColors.textPrimary` | `#FFFFFF` | Main text |
-| `AppColors.textSecondary` | `#888888` | Labels, hints |
+| `/home` | Calendar and the four-step picker | No |
+| `/telemetry` | One driver's graph | No |
+| `/explore` | Telemetry tab: picker, graph, and comparison | No |
+| `/results` | Classification for one round | No |
+| `/predictions` | Drivers and constructors tabs | No |
+| `/profile` | Account | Yes. Otherwise the router sends you to `/login` |
+| `/login`, `/register` | Account forms | No |
 
-**Typography:** Barlow Condensed (headings, italic bold) + Barlow (body, labels)
+Home opens `/telemetry` with `context.push`, so the system back button returns to the metric list rather than resetting the season.
 
-**Loading states:** Always use shimmer — never `CircularProgressIndicator`
+## How the graph stays quick
 
-**Theme:** Dark only. No light theme. No `Colors.white` anywhere.
+The phone keeps a telemetry series in memory and in SharedPreferences for 12 hours. A hit draws immediately. The statistical line is on screen first. The Groq paragraph replaces it when `POST /telemetry/summary` returns.
 
----
+At launch, `PreloadService` asks for throttle, lap time, and top speed for a few drivers from the last three completed races. Choosing a session calls `POST /telemetry/warm` so the server starts loading that session before a driver is picked.
 
-## Navigation
+Throttle, brake, and speed share one response. The app stores the other two channels, so switching among them after they have been fetched does not wait on another download. The metric itself is chosen before the graph screen opens.
 
-All navigation uses `go_router`. Never use `Navigator.push`.
-
-| Route | Screen | Auth Required |
-|---|---|---|
-| `/home` | Home + race selection | No |
-| `/telemetry` | Telemetry graph + AI summary | No |
-| `/predictions` | Race predictions | No |
-| `/profile` | User profile + logout | **Yes** |
-| `/login` | Login screen | No |
-| `/register` | Register screen | No |
-
-The go_router guard redirects unauthenticated users from `/profile` to `/login` automatically.
-
----
-
-## Development Commands
+## Checks
 
 ```bash
-# Get dependencies
-flutter pub get
-
-# Analyze for errors and warnings
 flutter analyze
-
-# Run tests
 flutter test
-
-# Run on specific device
-flutter run -d "iPhone 16"
-
-# Run on Chrome (web)
-flutter run -d chrome
-
-# Build iOS release
-flutter build ios --release
-
-# Build Android release
-flutter build apk --release
 ```
 
-`flutter analyze` must return zero errors before any feature is considered complete.
+## Design
 
----
-
-## Error Messages
-
-Consistent error strings used across all screens:
-
-| Situation | Message |
-|---|---|
-| No telemetry data | `"Data not available for selected parameters"` |
-| API / network failure | `"Unable to load data. Tap to retry"` |
-| Offline, cache available | `"You're offline. Showing cached data"` |
-| Offline, no cache | `"You are offline"` |
-| Server error | `"Server error. Try again"` |
-| Auth required | `"Login required"` |
-| Session expired | `"Session expired. Please log in again"` |
-
----
-
-## Build Status
-
-| Block | Feature | Status |
-|---|---|---|
-| 0 | App scaffold — theme, routing, BLoC structure | ✅ Complete |
-| 1 | Authentication — login, register, JWT, token refresh | ✅ Complete |
-| 2 | Home screen + race selection flow | ✅ Complete |
-| 3 | Telemetry graph + AI insight summary | ✅ Complete |
-| 4 | Race results + driver comparison | ✅ Complete |
-| 5 | Race predictions | ⏳ Pending |
-| 6 | Profile, saved preferences + polish | ⏳ Pending |
+The app is dark. `AppColors` in `lib/core/constants/app_colors.dart` is the palette: background `#0F0F0F`, cards `#1A1A1A`, accent `#FF1500`. Headlines use Barlow Condensed italic. Body text uses Barlow. Team colors on driver rows and graph lines come from `AppColors.teamColor`.
