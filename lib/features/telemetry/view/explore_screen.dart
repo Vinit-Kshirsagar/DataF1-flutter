@@ -9,7 +9,10 @@ import '../../home/data/home_models.dart';
 import '../bloc/telemetry_bloc.dart';
 import '../data/telemetry_models.dart';
 import '../data/telemetry_repository.dart';
+import '../data/track_repository.dart';
+import 'widgets/focused_graph.dart';
 import 'widgets/telemetry_chart.dart';
+import 'widgets/track_map.dart';
 
 /// The Telemetry tab — full explorer with driver comparison.
 /// Users pick race → session → driver → metric, then optionally add a second driver.
@@ -30,6 +33,10 @@ class _ExploreScreenState extends State<ExploreScreen> {
   DriverModel? _driver1;
   DriverModel? _driver2;
   String _metric = 'throttle';
+  TrackMapData? _track;
+  String? _trackKey;
+  int? _cornerIndex;
+  int _cornerToken = 0;
 
   // Available drivers from session (for second driver picker)
   List<DriverModel> _availableDrivers = [];
@@ -47,6 +54,60 @@ class _ExploreScreenState extends State<ExploreScreen> {
     _homeBloc.close();
     _telemetryBloc.close();
     super.dispose();
+  }
+
+  void _loadTrack(int round, String session) {
+    final key = '$round:$session';
+    if (_trackKey == key) return;
+    _trackKey = key;
+    _track = null;
+    _cornerIndex = null;
+    TrackRepository()
+        .getTrack(year: DateTime.now().year, round: round, session: session)
+        .then((track) {
+      if (!mounted || _trackKey != key) return;
+      setState(() => _track = track);
+    }).catchError((_) {});
+  }
+
+  List<TurnMark> _turnMarks() {
+    final map = _track;
+    if (map == null ||
+        map.corners.isEmpty ||
+        _metric == 'lap_time' ||
+        _metric == 'top_speed') {
+      return const [];
+    }
+    final known = map.corners.where((c) => c.distance != null).length;
+    if (known == map.corners.length) {
+      return [
+        for (final corner in map.corners)
+          TurnMark(distance: corner.distance!, label: 'T${corner.label}'),
+      ];
+    }
+    return [
+      for (var i = 0; i < map.corners.length; i++)
+        TurnMark(
+          distance: map.corners[i].distance ??
+              (5000 * (i + 0.5) / map.corners.length),
+          label: 'T${map.corners[i].label}',
+        ),
+    ];
+  }
+
+  (double, double)? _cornerRange() {
+    final map = _track;
+    final index = _cornerIndex;
+    if (_metric == 'lap_time' || _metric == 'top_speed') return null;
+    if (map == null || index == null || index >= map.corners.length) return null;
+    return cornerWindow(map.corners, index);
+  }
+
+  void _onCorner(int index) {
+    setState(() {
+      _cornerIndex = _cornerIndex == index ? null : index;
+      _cornerToken++;
+    });
   }
 
   void _loadTelemetry() {
@@ -146,6 +207,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                       round: _race!.round,
                       session: session.key,
                     );
+                    _loadTrack(_race!.round, session.key);
                   }
                   _homeBloc.add(SessionSelected(session: session));
                 },
@@ -166,6 +228,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                   _loadTelemetry();
                 },
                 onMetricSelected: (metric) {
+                  if (metric == _metric) return;
                   setState(() => _metric = metric);
                   if (_driver1 != null) _loadTelemetry();
                 },
@@ -197,7 +260,18 @@ class _ExploreScreenState extends State<ExploreScreen> {
                               color: AppColors.primary,
                             ),
                           ),
-                        TelemetryChart(
+                        if (_track != null &&
+                            (_track!.outline.isNotEmpty || _track!.corners.isNotEmpty) &&
+                            state.data.metric != 'lap_time' &&
+                            state.data.metric != 'top_speed') ...[
+                          TrackMap(
+                            track: _track!,
+                            selectedIndex: _cornerIndex,
+                            onCornerSelected: _onCorner,
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        FocusedGraph(
                           series: [
                             TelemetrySeries(
                               label: state.data.driver,
@@ -207,7 +281,26 @@ class _ExploreScreenState extends State<ExploreScreen> {
                           ],
                           metric: state.data.metric,
                           metricUnit: state.data.metricUnit,
-                          height: 240.0,
+                          exportTitle:
+                              '${state.data.driver} · ${state.data.metricLabel}',
+                          exportSubtitle: _cornerIndex == null || _track == null
+                              ? state.data.driverFullName
+                              : '${state.data.driverFullName} · Turn ${_track!.corners[_cornerIndex!].label}',
+                          turns: _turnMarks(),
+                          cornerToken: _cornerToken,
+                          cornerStart: _cornerRange()?.$1,
+                          cornerEnd: _cornerRange()?.$2,
+                          requests: [
+                            WindowRequest(
+                              year: state.data.year,
+                              round: state.data.round,
+                              session: state.data.session,
+                              driver: state.data.driver,
+                              metric: state.data.metric,
+                              lapNumber: state.data.selectedLap,
+                              color: AppColors.teamColor(state.data.team),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 16),
                         // Compare button
@@ -222,14 +315,23 @@ class _ExploreScreenState extends State<ExploreScreen> {
                             },
                           ),
                         const SizedBox(height: 16),
-                        _InsightCard(summary: state.data.summary),
+                        _InsightCard(
+                          summary: state.data.summary,
+                          pending: state.insightPending,
+                        ),
                       ],
                     );
                   }
                   if (state is ComparisonLoaded) {
                     return Column(
                       children: [
-                        _ComparisonGraph(data: state.data),
+                        _ComparisonGraph(
+                          data: state.data,
+                          track: _track,
+                          cornerIndex: _cornerIndex,
+                          cornerToken: _cornerToken,
+                          onCornerSelected: _onCorner,
+                        ),
                         const SizedBox(height: 16),
                         if (_availableDrivers.length > 1)
                           _CompareButton(
@@ -242,13 +344,16 @@ class _ExploreScreenState extends State<ExploreScreen> {
                             },
                           ),
                         const SizedBox(height: 16),
-                        _InsightCard(summary: state.data.summary),
+                        _InsightCard(
+                          summary: state.data.summary,
+                          pending: state.insightPending,
+                        ),
                       ],
                     );
                   }
                   // Initial state — show placeholder
                   return const _EmptyPlaceholder(
-                    message: 'Select a race, session, driver and metric above',
+                    message: 'Pick a race, a session, and a driver.\nThe lap draws here.',
                   );
                 },
               ),
@@ -812,7 +917,50 @@ class _CompareButton extends StatelessWidget {
 
 class _ComparisonGraph extends StatelessWidget {
   final ComparisonData data;
-  const _ComparisonGraph({required this.data});
+  final TrackMapData? track;
+  final int? cornerIndex;
+  final int cornerToken;
+  final ValueChanged<int> onCornerSelected;
+
+  const _ComparisonGraph({
+    required this.data,
+    required this.track,
+    required this.cornerIndex,
+    required this.cornerToken,
+    required this.onCornerSelected,
+  });
+
+  List<TurnMark> _turnMarksFor(TrackMapData? map, String metric) {
+    if (map == null ||
+        map.corners.isEmpty ||
+        metric == 'lap_time' ||
+        metric == 'top_speed') {
+      return const [];
+    }
+    final known = map.corners.where((c) => c.distance != null).length;
+    if (known == map.corners.length) {
+      return [
+        for (final corner in map.corners)
+          TurnMark(distance: corner.distance!, label: 'T${corner.label}'),
+      ];
+    }
+    return [
+      for (var i = 0; i < map.corners.length; i++)
+        TurnMark(
+          distance: map.corners[i].distance ??
+              (5000 * (i + 0.5) / map.corners.length),
+          label: 'T${map.corners[i].label}',
+        ),
+    ];
+  }
+
+  (double, double)? _range() {
+    final map = track;
+    final index = cornerIndex;
+    if (data.metric == 'lap_time' || data.metric == 'top_speed') return null;
+    if (map == null || index == null || index >= map.corners.length) return null;
+    return cornerWindow(map.corners, index);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -824,65 +972,56 @@ class _ComparisonGraph extends StatelessWidget {
 
     if (d1.data.isEmpty && d2.data.isEmpty) return const SizedBox.shrink();
 
+    final series = [
+      TelemetrySeries(label: d1.driver, color: color1, points: d1.data),
+      TelemetrySeries(label: d2.driver, color: color2, points: d2.data),
+    ];
     return Column(
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            _LegendDot(color: color1, label: '${d1.driver} · ${d1.team}'),
-            const SizedBox(width: 16),
-            _LegendDot(color: color2, label: '${d2.driver} · ${d2.team}'),
-          ],
-        ),
-        const SizedBox(height: 8),
-        TelemetryChart(
-          series: [
-            TelemetrySeries(label: d1.driver, color: color1, points: d1.data),
-            TelemetrySeries(label: d2.driver, color: color2, points: d2.data),
-          ],
+        if (track != null &&
+            (track!.outline.isNotEmpty || track!.corners.isNotEmpty) &&
+            data.metric != 'lap_time' &&
+            data.metric != 'top_speed') ...[
+          TrackMap(
+            track: track!,
+            selectedIndex: cornerIndex,
+            onCornerSelected: onCornerSelected,
+          ),
+          const SizedBox(height: 12),
+        ],
+        FocusedGraph(
+          series: series,
           metric: data.metric,
           metricUnit: data.metricUnit,
-          height: 240.0,
-        ),
-        const SizedBox(height: 6),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.swipe, size: 12, color: AppColors.textMuted),
-            const SizedBox(width: 4),
-            Text('SWIPE TO EXPLORE',
-                style: GoogleFonts.barlow(
-                    fontSize: 9,
-                    color: AppColors.textMuted,
-                    letterSpacing: 1.2)),
+          exportTitle: '${d1.driver} vs ${d2.driver} · ${data.metricLabel}',
+          exportSubtitle: cornerIndex == null || track == null
+              ? '${d1.team} · ${d2.team}'
+              : '${d1.team} · ${d2.team} · Turn ${track!.corners[cornerIndex!].label}',
+          turns: _turnMarksFor(track, data.metric),
+          cornerToken: cornerToken,
+          cornerStart: _range()?.$1,
+          cornerEnd: _range()?.$2,
+          requests: [
+            WindowRequest(
+              year: data.year,
+              round: data.round,
+              session: data.session,
+              driver: d1.driver,
+              metric: data.metric,
+              lapNumber: d1.selectedLap,
+              color: color1,
+            ),
+            WindowRequest(
+              year: data.year,
+              round: data.round,
+              session: data.session,
+              driver: d2.driver,
+              metric: data.metric,
+              lapNumber: d2.selectedLap,
+              color: color2,
+            ),
           ],
         ),
-      ],
-    );
-  }
-}
-
-class _LegendDot extends StatelessWidget {
-  final Color color;
-  final String label;
-  const _LegendDot({required this.color, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 10,
-          height: 10,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 6),
-        Text(label,
-            style: GoogleFonts.barlow(
-                fontSize: 11,
-                color: AppColors.textSecondary,
-                fontWeight: FontWeight.w500)),
       ],
     );
   }
@@ -892,7 +1031,8 @@ class _LegendDot extends StatelessWidget {
 
 class _InsightCard extends StatelessWidget {
   final String summary;
-  const _InsightCard({required this.summary});
+  final bool pending;
+  const _InsightCard({required this.summary, this.pending = false});
 
   @override
   Widget build(BuildContext context) {
@@ -915,17 +1055,34 @@ class _InsightCard extends StatelessWidget {
                   color: AppColors.primary, shape: BoxShape.circle),
             ),
             const SizedBox(width: 8),
-            Text('AI INSIGHT',
+            Text(pending ? 'READING THE TRACE' : 'AI INSIGHT',
                 style: GoogleFonts.barlow(
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 1.5,
                     color: AppColors.primary)),
+            if (pending) ...[
+              const SizedBox(width: 8),
+              const SizedBox(
+                width: 10,
+                height: 10,
+                child: CircularProgressIndicator(
+                  strokeWidth: 1.5,
+                  color: AppColors.primary,
+                ),
+              ),
+            ],
           ]),
           const SizedBox(height: 10),
-          Text(summary,
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 200),
+            child: Text(
+              summary,
+              key: ValueKey(summary),
               style: GoogleFonts.barlow(
-                  fontSize: 14, color: AppColors.textPrimary, height: 1.5)),
+                  fontSize: 14, color: AppColors.textPrimary, height: 1.5),
+            ),
+          ),
         ],
       ),
     );
@@ -941,22 +1098,31 @@ class _EmptyPlaceholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 180,
+      height: 220,
       width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 28),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.cardBorder),
       ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Icon(Icons.show_chart, color: AppColors.textMuted, size: 40),
-          const SizedBox(height: 12),
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: AppColors.primaryDim,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Icon(Icons.show_chart, color: AppColors.primary, size: 26),
+          ),
+          const SizedBox(height: 14),
           Text(message,
               textAlign: TextAlign.center,
               style: GoogleFonts.barlow(
-                  color: AppColors.textSecondary, fontSize: 13)),
+                  color: AppColors.textSecondary, fontSize: 14, height: 1.4)),
         ],
       ),
     );

@@ -34,6 +34,40 @@ class TelemetryRepository {
   String _channelGroup(int year, int round, String session, String driver, int lap) =>
       'ch_${year}_${round}_${session}_${driver}_$lap';
 
+  /// Series already in memory. Safe to call before the first frame of a screen.
+  TelemetryData? peek({
+    required int year,
+    required int round,
+    required String session,
+    required String driver,
+    required String metric,
+    int lapNumber = 0,
+  }) {
+    final hit = _memCache[_key(year, round, session, driver, metric, lapNumber)];
+    if (hit == null || hit.data.isEmpty) return null;
+    return hit;
+  }
+
+  ComparisonData? peekComparison({
+    required int year,
+    required int round,
+    required String session,
+    required String driver1,
+    required String driver2,
+    required String metric,
+    int lapNumber = 0,
+  }) {
+    return _comparisonFromMemory(
+      year: year,
+      round: round,
+      session: session,
+      driver1: driver1,
+      driver2: driver2,
+      metric: metric,
+      lapNumber: lapNumber,
+    );
+  }
+
   /// Stale-while-revalidate telemetry fetch with shared in-memory + local cache.
   Future<TelemetryData> getTelemetry({
     required int year,
@@ -198,6 +232,47 @@ class TelemetryRepository {
     _absorbChannels(raw, data, lapNumber);
     unawaited(LocalCache.set(key, raw, ttl: LocalCache.telemetryTTL));
     return data;
+  }
+
+  /// Higher-resolution slice of one lap. Does not replace the full-lap cache.
+  Future<List<DataPoint>> getWindowPoints({
+    required int year,
+    required int round,
+    required String session,
+    required String driver,
+    required String metric,
+    int lapNumber = 0,
+    required double start,
+    required double end,
+  }) async {
+    final key =
+        '${_key(year, round, session, driver, metric, lapNumber)}_w${start.round()}_${end.round()}';
+    final memHit = _memCache[key];
+    if (memHit != null && memHit.data.length >= 2) return memHit.data;
+
+    final response = await _dio.post('/telemetry/', data: {
+      'year': year,
+      'round': round,
+      'session': session,
+      'driver': driver,
+      'metric': metric,
+      'lap_number': lapNumber,
+      'window_start': start,
+      'window_end': end,
+    });
+    final raw = response.data as Map<String, dynamic>;
+    final data = TelemetryData.fromJson(raw);
+    if (data.data.length >= 2) {
+      final xs = data.data.map((p) => p.x);
+      final span = end - start;
+      final covered = xs.reduce((a, b) => a > b ? a : b) -
+          xs.reduce((a, b) => a < b ? a : b);
+      if (covered > span * 1.35) {
+        throw StateError('Server returned the full lap');
+      }
+    }
+    _memCache[key] = data;
+    return data.data;
   }
 
   /// Keep sibling channels from the same response so a metric switch is local.

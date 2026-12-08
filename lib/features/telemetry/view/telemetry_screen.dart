@@ -9,7 +9,10 @@ import '../../../core/widgets/loading_shimmer.dart';
 import '../bloc/telemetry_bloc.dart';
 import '../data/telemetry_models.dart';
 import '../../home/data/home_models.dart';
+import '../data/track_repository.dart';
+import 'widgets/focused_graph.dart';
 import 'widgets/telemetry_chart.dart';
+import 'widgets/track_map.dart';
 
 class TelemetryScreen extends StatefulWidget {
   final Map<String, dynamic>? params;
@@ -22,6 +25,9 @@ class TelemetryScreen extends StatefulWidget {
 class _TelemetryScreenState extends State<TelemetryScreen> {
   late final TelemetryBloc _bloc;
   String? _activeMetric;
+  TrackMapData? _track;
+  int? _cornerIndex;
+  int _cornerToken = 0;
 
   @override
   void initState() {
@@ -43,8 +49,28 @@ class _TelemetryScreenState extends State<TelemetryScreen> {
           driver: driver.code,
           metric: metric.key,
         ));
+        _loadTrack(year, race.round, session.key);
       }
     }
+  }
+
+  Future<void> _loadTrack(int year, int round, String session) async {
+    try {
+      final track = await TrackRepository().getTrack(
+        year: year,
+        round: round,
+        session: session,
+      );
+      if (!mounted) return;
+      setState(() => _track = track);
+    } catch (_) {}
+  }
+
+  void _onCorner(int index) {
+    setState(() {
+      _cornerIndex = _cornerIndex == index ? null : index;
+      _cornerToken++;
+    });
   }
 
   @override
@@ -66,19 +92,7 @@ class _TelemetryScreenState extends State<TelemetryScreen> {
         appBar: _buildAppBar(driver, race, session),
         body: BlocBuilder<TelemetryBloc, TelemetryState>(
           builder: (context, state) {
-            return Column(
-              children: [
-                _MetricChipRow(
-                  activeMetric: _activeMetric,
-                  onSelected: (key) {
-                    setState(() => _activeMetric = key);
-                    _bloc.add(ChangeTelemetryMetric(metric: key));
-                  },
-                ),
-                const Divider(height: 1, color: AppColors.primaryBorder),
-                Expanded(child: _buildBody(context, state)),
-              ],
-            );
+            return _buildBody(context, state);
           },
         ),
       ),
@@ -87,32 +101,80 @@ class _TelemetryScreenState extends State<TelemetryScreen> {
 
   PreferredSizeWidget _buildAppBar(
       DriverModel? driver, RaceModel? race, SessionModel? session) {
+    final teamColor = AppColors.teamColor(driver?.team);
     return AppBar(
       backgroundColor: AppColors.background,
+      centerTitle: false,
+      toolbarHeight: 68,
+      titleSpacing: 0,
       leading: IconButton(
         icon: const Icon(Icons.arrow_back_ios,
             color: AppColors.textSecondary, size: 18),
-        onPressed: () => context.go(AppRoutes.home),
+        onPressed: () {
+          if (context.canPop()) {
+            context.pop();
+          } else {
+            context.go(AppRoutes.home);
+          }
+        },
       ),
-      title: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      title: Row(
         children: [
+          Container(
+            width: 3,
+            height: 36,
+            decoration: BoxDecoration(
+              color: teamColor,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 10),
           if (driver != null)
-            Text(driver.fullName,
-                style: GoogleFonts.barlowCondensed(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    fontStyle: FontStyle.italic,
-                    color: Colors.white)),
-          if (race != null && session != null)
-            Text('${race.name} · ${session.name}',
-                style: GoogleFonts.barlow(
-                    fontSize: 11, color: AppColors.textSecondary)),
+            Text(
+              driver.code,
+              style: GoogleFonts.barlowCondensed(
+                fontSize: 28,
+                fontWeight: FontWeight.w900,
+                fontStyle: FontStyle.italic,
+                color: teamColor,
+                height: 1,
+              ),
+            ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (driver != null)
+                  Text(
+                    driver.fullName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.barlow(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
+                  ),
+                if (race != null && session != null)
+                  Text(
+                    '${race.name} · ${session.name}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.barlow(
+                      fontSize: 11,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ],
       ),
-      bottom: const PreferredSize(
-        preferredSize: Size.fromHeight(1),
-        child: Divider(height: 1, color: AppColors.primaryBorder),
+      bottom: PreferredSize(
+        preferredSize: const Size.fromHeight(2),
+        child: Container(height: 2, color: teamColor.withValues(alpha: 0.85)),
       ),
     );
   }
@@ -155,6 +217,11 @@ class _TelemetryScreenState extends State<TelemetryScreen> {
           Expanded(
             child: _TelemetryContent(
               data: state.data,
+              insightPending: state.insightPending,
+              track: _track,
+              cornerIndex: _cornerIndex,
+              cornerToken: _cornerToken,
+              onCornerSelected: _onCorner,
               onLapChanged: (lap) =>
                   _bloc.add(ChangeTelemetryLap(lapNumber: lap)),
             ),
@@ -166,65 +233,26 @@ class _TelemetryScreenState extends State<TelemetryScreen> {
   }
 }
 
-// ── Metric chip selector ──────────────────────────────────────────────────────
-
-class _MetricChipRow extends StatelessWidget {
-  final String? activeMetric;
-  final void Function(String key) onSelected;
-
-  static const _metrics = [
-    {'key': 'throttle', 'label': 'Throttle'},
-    {'key': 'brake', 'label': 'Brake'},
-    {'key': 'speed', 'label': 'Speed'},
-    {'key': 'lap_time', 'label': 'Lap Time'},
-    {'key': 'top_speed', 'label': 'Top Speed'},
-  ];
-
-  const _MetricChipRow({required this.activeMetric, required this.onSelected});
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 44,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        itemCount: _metrics.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
-        itemBuilder: (context, i) {
-          final m = _metrics[i];
-          final isActive = activeMetric == m['key'];
-          return GestureDetector(
-            onTap: () => onSelected(m['key']!),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-              decoration: BoxDecoration(
-                color: isActive ? AppColors.primary : AppColors.surface,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                    color: isActive ? AppColors.primary : AppColors.cardBorder),
-              ),
-              child: Text(m['label']!,
-                  style: GoogleFonts.barlow(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: isActive ? Colors.white : AppColors.textSecondary)),
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
 // ── Main telemetry content ────────────────────────────────────────────────────
 
 class _TelemetryContent extends StatelessWidget {
   final TelemetryData data;
+  final bool insightPending;
+  final TrackMapData? track;
+  final int? cornerIndex;
+  final int cornerToken;
+  final ValueChanged<int> onCornerSelected;
   final void Function(int lapNumber) onLapChanged;
 
-  const _TelemetryContent({required this.data, required this.onLapChanged});
+  const _TelemetryContent({
+    required this.data,
+    required this.insightPending,
+    required this.track,
+    required this.cornerIndex,
+    required this.cornerToken,
+    required this.onCornerSelected,
+    required this.onLapChanged,
+  });
 
   bool get _isLapBased =>
       data.metric == 'lap_time' || data.metric == 'top_speed';
@@ -237,8 +265,18 @@ class _TelemetryContent extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _StatsRow(data: data, onLapTap: _isLapBased ? null : () => _showLapPicker(context)),
-          const SizedBox(height: 16),
-          TelemetryChart(
+          if (!_isLapBased &&
+              track != null &&
+              (track!.outline.isNotEmpty || track!.corners.isNotEmpty)) ...[
+            const SizedBox(height: 12),
+            TrackMap(
+              track: track!,
+              selectedIndex: cornerIndex,
+              onCornerSelected: onCornerSelected,
+            ),
+          ],
+          const SizedBox(height: 12),
+          FocusedGraph(
             series: [
               TelemetrySeries(
                 label: data.driver,
@@ -248,26 +286,76 @@ class _TelemetryContent extends StatelessWidget {
             ],
             metric: data.metric,
             metricUnit: data.metricUnit,
-            height: 260.0,
-          ),
-          const SizedBox(height: 6),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(Icons.swipe, size: 12, color: AppColors.textMuted),
-              const SizedBox(width: 4),
-              Text('SWIPE TO EXPLORE',
-                  style: GoogleFonts.barlow(
-                      fontSize: 9, color: AppColors.textMuted, letterSpacing: 1.2)),
+            exportTitle: '${data.driver} · ${data.metricLabel}',
+            exportSubtitle: _cornerLabel(),
+            turns: _turnMarks(),
+            cornerToken: cornerToken,
+            cornerStart: _cornerRange()?.$1,
+            cornerEnd: _cornerRange()?.$2,
+            requests: [
+              WindowRequest(
+                year: data.year,
+                round: data.round,
+                session: data.session,
+                driver: data.driver,
+                metric: data.metric,
+                lapNumber: data.selectedLap,
+                color: AppColors.teamColor(data.team),
+              ),
             ],
           ),
           const SizedBox(height: 16),
           // AI Summary — ALWAYS present, NEVER remove
-          _InsightSummaryCard(summary: data.summary, partial: data.partial),
+          _InsightSummaryCard(
+            summary: data.summary,
+            partial: data.partial,
+            pending: insightPending,
+          ),
           const SizedBox(height: 24),
         ],
       ),
     );
+  }
+
+  List<TurnMark> _turnMarks() {
+    final map = track;
+    if (map == null || _isLapBased || map.corners.isEmpty) return const [];
+    final known = map.corners.where((c) => c.distance != null).length;
+    final lapEnd = data.data.fold<double>(0, (m, p) => p.x > m ? p.x : m);
+    if (known == map.corners.length) {
+      return [
+        for (final corner in map.corners)
+          TurnMark(distance: corner.distance!, label: 'T${corner.label}'),
+      ];
+    }
+    if (lapEnd <= 0) return const [];
+    final n = map.corners.length;
+    return [
+      for (var i = 0; i < n; i++)
+        TurnMark(
+          distance: map.corners[i].distance ?? lapEnd * (i + 0.5) / n,
+          label: 'T${map.corners[i].label}',
+        ),
+    ];
+  }
+
+  (double, double)? _cornerRange() {
+    final map = track;
+    final index = cornerIndex;
+    if (_isLapBased || map == null || index == null || index >= map.corners.length) {
+      return null;
+    }
+    return cornerWindow(map.corners, index);
+  }
+
+  String _cornerLabel() {
+    final lap = data.selectedLap == 0 ? 'Fastest lap' : 'Lap ${data.selectedLap}';
+    final index = cornerIndex;
+    final map = track;
+    if (index == null || map == null || index >= map.corners.length) {
+      return '${data.driverFullName} · $lap';
+    }
+    return '${data.driverFullName} · $lap · Turn ${map.corners[index].label}';
   }
 
   void _showLapPicker(BuildContext context) {
@@ -516,8 +604,13 @@ class _StatsRow extends StatelessWidget {
 class _InsightSummaryCard extends StatelessWidget {
   final String summary;
   final bool partial;
+  final bool pending;
 
-  const _InsightSummaryCard({required this.summary, required this.partial});
+  const _InsightSummaryCard({
+    required this.summary,
+    required this.partial,
+    this.pending = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -541,12 +634,23 @@ class _InsightSummaryCard extends StatelessWidget {
                     color: AppColors.primary, shape: BoxShape.circle),
               ),
               const SizedBox(width: 8),
-              Text('AI INSIGHT',
+              Text(pending ? 'READING THE TRACE' : 'AI INSIGHT',
                   style: GoogleFonts.barlow(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 1.5,
                       color: AppColors.primary)),
+              if (pending) ...[
+                const SizedBox(width: 8),
+                const SizedBox(
+                  width: 10,
+                  height: 10,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 1.5,
+                    color: AppColors.primary,
+                  ),
+                ),
+              ],
               if (partial) ...[
                 const Spacer(),
                 Text('PARTIAL DATA',
@@ -559,9 +663,15 @@ class _InsightSummaryCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          Text(summary,
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 200),
+            child: Text(
+              summary,
+              key: ValueKey(summary),
               style: GoogleFonts.barlow(
-                  fontSize: 14, color: AppColors.textPrimary, height: 1.5)),
+                  fontSize: 14, color: AppColors.textPrimary, height: 1.5),
+            ),
+          ),
         ],
       ),
     );
