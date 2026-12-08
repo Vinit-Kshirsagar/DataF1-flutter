@@ -258,13 +258,11 @@ class _PodiumRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           // P2
-          Expanded(child: _PodiumStep(result: p2, height: 80, medal: '🥈')),
+          Expanded(child: _PodiumStep(result: p2, height: 72, place: '2')),
           const SizedBox(width: 8),
-          // P1
-          Expanded(child: _PodiumStep(result: p1, height: 100, medal: '🏆')),
+          Expanded(child: _PodiumStep(result: p1, height: 96, place: '1')),
           const SizedBox(width: 8),
-          // P3
-          Expanded(child: _PodiumStep(result: p3, height: 64, medal: '🥉')),
+          Expanded(child: _PodiumStep(result: p3, height: 56, place: '3')),
         ],
       ),
     );
@@ -274,12 +272,12 @@ class _PodiumRow extends StatelessWidget {
 class _PodiumStep extends StatelessWidget {
   final DriverResult result;
   final double height;
-  final String medal;
+  final String place;
 
   const _PodiumStep({
     required this.result,
     required this.height,
-    required this.medal,
+    required this.place,
   });
 
   @override
@@ -287,8 +285,6 @@ class _PodiumStep extends StatelessWidget {
     final teamColor = AppColors.teamColor(result.team);
     return Column(
       children: [
-        Text(medal, style: const TextStyle(fontSize: 20)),
-        const SizedBox(height: 4),
         Text(result.driverCode,
             style: GoogleFonts.barlowCondensed(
                 fontSize: 18,
@@ -312,7 +308,7 @@ class _PodiumStep extends StatelessWidget {
           ),
           alignment: Alignment.center,
           child: Text(
-            'P${result.position}',
+            place,
             style: GoogleFonts.barlowCondensed(
                 fontSize: 22,
                 fontWeight: FontWeight.w900,

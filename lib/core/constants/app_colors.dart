@@ -6,7 +6,7 @@ abstract final class AppColors {
   // ── Backgrounds ────────────────────────────────────────────────
   static const background    = Color(0xFF0F0F0F);
   static const surface       = Color(0xFF1A1A1A);
-  static const surfaceRaised = Color(0xFF23100F);
+  static const surfaceRaised = Color(0xFF222222);
 
   // ── Brand ──────────────────────────────────────────────────────
   static const primary       = Color(0xFFFF1500);
@@ -16,7 +16,7 @@ abstract final class AppColors {
   // ── Text ───────────────────────────────────────────────────────
   static const textPrimary   = Color(0xFFFFFFFF);
   static const textSecondary = Color(0xFF888888);
-  static const textMuted     = Color(0xFF4A4A4A);
+  static const textMuted     = Color(0xFF737373);
 
   // ── Semantic ───────────────────────────────────────────────────
   static const success  = Color(0xFF39FF14);

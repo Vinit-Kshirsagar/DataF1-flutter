@@ -143,18 +143,36 @@ class _AuthenticatedProfile extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         Container(
-          padding: const EdgeInsets.all(20),
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
           decoration: BoxDecoration(
             color: AppColors.surface,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: AppColors.cardBorder),
           ),
-          child: Text(
-            'Saved drivers will appear here — coming in Block 6',
-            style: GoogleFonts.barlow(
-              color: AppColors.textMuted,
-              fontSize: 13,
-            ),
+          child: Column(
+            children: [
+              const Icon(Icons.bookmark_border,
+                  color: AppColors.textMuted, size: 28),
+              const SizedBox(height: 10),
+              Text(
+                'No saved drivers yet',
+                style: GoogleFonts.barlow(
+                  color: AppColors.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Drivers you come back to will show up here.',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.barlow(
+                  color: AppColors.textSecondary,
+                  fontSize: 13,
+                ),
+              ),
+            ],
           ),
         ),
 
